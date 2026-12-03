@@ -22,7 +22,7 @@ It runs on GitHub Actions and adds each game as a row in [`data/q3_checkpoints.c
 
 ## How it runs
 
-- A run starts every hour. It exits within seconds unless a game is live or tips off within 90 minutes. Otherwise it polls ESPN's scoreboard every 15 seconds.
+- A collector run is always up: each run lasts about 5 hours and its last step queues the next one (`workflow_dispatch`). GitHub's hourly cron really fires only a few times a day, so it is just a backup that restarts the chain. While a game is live or tips off within 90 minutes, the run polls ESPN's scoreboard every 15 seconds; otherwise every 10 minutes. To stop collecting, cancel the running job or disable the workflow.
 - When a game reaches Q3 6:00, it pulls the odds. If the pull fails, it tries again 5, 10, 20 and 20 seconds later (5 attempts in all), without holding up other games. It then waits for ESPN's play-by-play to catch up past 6:00, computes pace, and commits the row straight away.
 - The run stays up until each saved game is final, then fills in `score_end_q4`, `final_score` and `ot`. Rows still missing a final are filled in by the next run.
 - Each run first resets to the latest commit on GitHub, and merges in any rows pushed since before every push. A run that sat queued behind another one used to start from a stale checkout, hit a CSV conflict, and lose every row it captured.

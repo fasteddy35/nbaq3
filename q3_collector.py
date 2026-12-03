@@ -25,6 +25,9 @@ ODDS_RETRY_DELAYS = [5, 10, 20, 20]              # seconds to wait before odds a
 POLL_SECONDS      = 15
 LOOKAHEAD         = timedelta(minutes=90)        # stay running if a game tips within this
 MAX_RUNTIME       = timedelta(hours=5, minutes=40)  # GitHub kills jobs at 6h
+SOFT_RUNTIME      = timedelta(hours=5)           # past this, exit at the first quiet moment
+IDLE_POLL         = 600                          # seconds between scoreboard checks when nothing is live
+STAY_ALIVE        = os.environ.get('STAY_ALIVE') == '1'  # Actions: idle instead of exiting (the run chains itself)
 PBP_WAIT          = timedelta(minutes=10)        # max wait for play-by-play to pass 6:00
 DATA_FILE         = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'q3_checkpoints.csv')
 ESPN_API          = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba'
@@ -411,7 +414,8 @@ def run():
     save_finals(rows, backfill_finals(rows))
 
     while True:
-        now = datetime.now(timezone.utc)
+        now   = datetime.now(timezone.utc)
+        sleep = POLL_SECONDS
         try:
             games = get_games()
         except Exception as e:
@@ -439,13 +443,17 @@ def run():
                        if g['status'] not in SKIP_STATUSES and watching(g, now)
                        and not rows.get(g['id'], {}).get('final_score')]
             if not pending and not waiting:
-                log('Nothing live or tipping off soon. Exiting.')
-                break
+                # GitHub's cron fires only a few times a day, so a run that exits here may miss
+                # the whole slate. In Actions, idle instead; the workflow queues the next run.
+                if not STAY_ALIVE or now - started > SOFT_RUNTIME:
+                    log('Nothing live or tipping off soon. Exiting.')
+                    break
+                sleep = IDLE_POLL
 
         if now - started > MAX_RUNTIME:
             log('Max runtime reached. Saving pending games and exiting.')
             break
-        time.sleep(POLL_SECONDS)
+        time.sleep(sleep)
 
     for snap in pending.values():
         row = finalize(snap, None, force=True)

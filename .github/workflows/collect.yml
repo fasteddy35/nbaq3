@@ -2,7 +2,7 @@ name: Q3 checkpoint collector
 
 on:
   schedule:
-    - cron: '7 * * * *'   # hourly; each run exits right away unless a game is live or tips within 90 min
+    - cron: '7 * * * *'   # backup only: GitHub fires this a few times a day at best. Each run queues the next (last step).
   workflow_dispatch:
 
 # One collector at a time: a new hourly trigger waits for the running one instead of double-pulling.
@@ -12,6 +12,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: write      # lets the last step queue the next run
 
 jobs:
   collect:
@@ -36,3 +37,13 @@ jobs:
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           GIT_PUSH: '1'
+          STAY_ALIVE: '1'
+
+      # Chain: start the next run so a collector is always up, without relying on cron.
+      # Skipped when the run is cancelled, so cancelling a run stops the chain
+      # (or disable the workflow). The concurrency group keeps it to one chain.
+      - name: Queue next run
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run collect.yml --ref "${{ github.ref_name }}"
